@@ -500,6 +500,36 @@ def load_pdf_and_clean(file_bytes, start_page):
     return data, value_cols, overview_unavailable
 
 
+def load_uploaded_file(
+    uploaded_file, census_year, start_page, header_row, footer_rows, extra_cols
+):
+    is_pdf = uploaded_file.name.lower().endswith(".pdf")
+    if is_pdf:
+        data, value_cols, overview_unavailable = load_pdf_and_clean(
+            uploaded_file.getvalue(), start_page
+        )
+    else:
+        data, value_cols = load_and_clean(
+            uploaded_file.getvalue(),
+            uploaded_file.name,
+            header_row,
+            footer_rows,
+            extra_cols,
+            None if census_year == OTHER_YEAR else census_year,
+        )
+        overview_unavailable = False
+
+    data = data.copy()
+    data[YEAR_COL] = census_year
+    data["Geographic level"] = data["Регион"].map(_geographic_level)
+    data = data.loc[data["Geographic level"].notna()].copy()
+    data[AREA_KEY_COL] = [
+        _geographic_key(name, level)
+        for name, level in zip(data["Регион"], data["Geographic level"])
+    ]
+    return data, value_cols, overview_unavailable
+
+
 def clean_dataframe(df, footer_rows=0, extra_cols=0, census_year=None):
     cleaned_columns = [clean_column_name(column) for column in df.columns]
     rename_by_normalized_header = {
@@ -705,8 +735,19 @@ def add_geographic_hierarchy_aggregates(data):
             [YEAR_COL, "Serbia", "Macroregion", "Region", "Oblast"],
         )
 
+    generated_rows = pd.DataFrame(aggregated_rows)
+    if not generated_rows.empty:
+        existing_keys = set(zip(data[YEAR_COL], data[AREA_KEY_COL]))
+        generated_keys = list(zip(generated_rows[YEAR_COL], generated_rows[AREA_KEY_COL]))
+        generated_rows = generated_rows.loc[
+            [key not in existing_keys for key in generated_keys]
+        ]
+
+    source_aggregate_rows = data.loc[
+        ~data["Geographic level"].eq("Municipality")
+    ]
     return pd.concat(
-        [municipality_rows, pd.DataFrame(aggregated_rows)],
+        [municipality_rows, source_aggregate_rows, generated_rows],
         ignore_index=True,
         sort=False,
     )
@@ -824,55 +865,91 @@ def build_figure(kind, long, groups, top_n, as_share, log_scale, title):
     return fig
 
 
-if __name__ == "__main__":
+def main():
     st.set_page_config(page_title="Sredi mi podatke!!!", layout="wide")
 
     # ------------------------------------------------------------------ UI
     st.title("Sredi mi podatke!")
 
-    uploaded = st.file_uploader(
+    uploaded_files = st.file_uploader(
         "Upload one or more Excel, CSV, or PDF files",
         type=["xls", "xlsx", "xlsm", "xlsb", "ods", "csv", "pdf"],
         accept_multiple_files=True,
     )
 
-    if not uploaded:
+    if not uploaded_files:
         st.info("Upload an Excel or PDF file to get started.")
         st.stop()
 
-    file_settings = []
-    with st.sidebar:
-        start_page = st.number_input("PDF table starts at page", min_value=1, value=14)
-else:
     with st.sidebar:
         with st.expander("File layout (advanced)"):
             header_row = st.number_input("Header row (0-based)", min_value=0, value=1)
             footer_rows = st.number_input("Footer rows to drop", min_value=0, value=4)
             extra_cols = st.number_input("Trailing columns to drop", min_value=0, value=3)
+        start_page = st.number_input("PDF table starts at page", min_value=1, value=14)
+        st.header("Census years")
+        file_years = []
+        year_options = [*CENSUS_YEARS, OTHER_YEAR]
+        for index, uploaded_file in enumerate(uploaded_files):
+            inferred_year = _infer_census_year(uploaded_file.name)
+            default_year = inferred_year if inferred_year in CENSUS_YEARS else OTHER_YEAR
+            selected_year = st.selectbox(
+                uploaded_file.name,
+                year_options,
+                index=year_options.index(default_year),
+                key=f"census_year_{index}",
+            )
+            file_years.append(selected_year)
 
-try:
-    if is_pdf:
-        data, value_cols = load_pdf_and_clean(uploaded.getvalue(), int(start_page))
-    else:
-        data, value_cols = load_and_clean(
-            uploaded.getvalue(), uploaded.name, int(header_row), int(footer_rows), int(extra_cols)
+    data_frames = []
+    value_cols = []
+    for uploaded_file, census_year in zip(uploaded_files, file_years):
+        try:
+            data, current_value_cols, overview_unavailable = load_uploaded_file(
+                uploaded_file,
+                census_year,
+                int(start_page),
+                int(header_row),
+                int(footer_rows),
+                int(extra_cols),
+            )
+        except Exception as error:
+            st.error(f"Could not read {uploaded_file.name}: {error}")
+            st.stop()
+
+        if overview_unavailable:
+            st.info(
+                f"{uploaded_file.name}: detailed census rows are loaded. "
+                "The optional opening overview table was unavailable, so the "
+                "supplemental Beograd-naselje row is omitted."
+            )
+        data_frames.append(data)
+        value_cols.extend(column for column in current_value_cols if column not in value_cols)
+
+    data = pd.concat(data_frames, ignore_index=True, sort=False)
+    data = add_geographic_hierarchy_aggregates(data)
+
+    with st.sidebar:
+        st.header("Filters")
+        levels = st.multiselect("Geographic levels (empty = municipalities)", LEVELS)
+        area_labels = data[[AREA_KEY_COL, "Регион", "Geographic level"]].drop_duplicates()
+        available_areas = area_options_for_levels(area_labels, levels)
+        label_by_key = dict(zip(available_areas[AREA_KEY_COL], available_areas["Регион"]))
+        regions = st.multiselect(
+            "Region (empty = all)",
+            list(label_by_key),
+            format_func=lambda key: label_by_key[key],
         )
-except Exception as e:
-    st.error(f"Could not read the file: {e}")
-    st.stop()
-
-with st.sidebar:
-    st.header("Filters")
-    regions = st.multiselect("Region (empty = all)", list(data["Регион"].dropna().unique()))
-    levels = st.multiselect("Geographic levels (empty = all)", LEVELS)
-    if "Пол" in data.columns:
-        genders = st.multiselect("Gender (empty = all)", list(data["Пол"].dropna().unique()))
-    else:
-        genders = []
-    default_groups = [c for c in value_cols if c != "Укупно"][:6]
-    groups = st.multiselect("Columns / groups", value_cols, default=default_groups)
+        if "Пол" in data.columns:
+            genders = st.multiselect("Gender (empty = all)", list(data["Пол"].dropna().unique()))
+        else:
+            genders = []
+        default_groups = [column for column in value_cols if column != "Укупно"][:6]
+        groups = st.multiselect("Columns / groups", value_cols, default=default_groups)
 
     view = filter_geographies(data, regions, levels)
+    if genders:
+        view = view[view["Пол"].isin(genders)]
     if not groups:
         st.warning("Pick at least one group in the sidebar.")
         st.stop()
@@ -884,8 +961,6 @@ with st.sidebar:
     wide = view[identity_cols + ["Geographic level"] + HIERARCHY_COLS + groups]
 
     tab_table, tab_chart = st.tabs(["Table", "Chart"])
-
-    # Change population with first row in the original table (that's the name of the table!)
 
     with tab_table:
         with st.expander("Municipality matching across uploaded years"):
@@ -943,3 +1018,7 @@ with st.sidebar:
             fig.savefig(buf, format="png", dpi=200, bbox_inches="tight")
             plt.close(fig)
             st.download_button("Download chart (PNG)", buf.getvalue(), "chart.png", "image/png")
+
+
+if __name__ == "__main__":
+    main()
