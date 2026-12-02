@@ -75,10 +75,10 @@ def _parse_count(value):
 def _overview_row(page, part, target_label):
     bounds = _table_panel(page, part)
     if bounds is None:
-        raise ValueError(f"Could not locate overview table Part {part}.")
+        return None
     rows = _extract_rows(page, bounds, {target_label})
     if not rows:
-        raise ValueError(f"Could not read {target_label!r} from overview Part {part}.")
+        return None
     return rows[0]
 
 
@@ -169,29 +169,36 @@ def parse_ethnicity_pdf(file_bytes, start_page=14):
             f"No detailed ethnicity table found from PDF page {start_page} onward."
         )
 
+    overview_unavailable = False
     if start_page <= SUMMARY_FIRST_PDF_PAGE:
         overview_1 = _overview_row(
             document[SUMMARY_FIRST_PDF_PAGE - 1], 1, "Београд-насеље"
         )
         overview_2 = _overview_row(document[SUMMARY_FIRST_PDF_PAGE], 2, "Београд-насеље")
-        if overview_1[0] != overview_2[0]:
-            raise ValueError("The opening overview page labels do not match.")
-
-        belgrade_index = next(
-            (
-                index
-                for index, row in enumerate(parsed_rows)
-                if row[0] == "Град Београд"
-            ),
-            None,
-        )
-        if belgrade_index is not None:
-            parsed_rows.insert(
-                belgrade_index + 1,
-                [overview_1[0], *overview_1[1], *overview_2[1]],
+        if (
+            overview_1 is None
+            or overview_2 is None
+            or overview_1[0] != overview_2[0]
+        ):
+            overview_unavailable = True
+        else:
+            belgrade_index = next(
+                (
+                    index
+                    for index, row in enumerate(parsed_rows)
+                    if row[0] == "Град Београд"
+                ),
+                None,
             )
+            if belgrade_index is not None:
+                parsed_rows.insert(
+                    belgrade_index + 1,
+                    [overview_1[0], *overview_1[1], *overview_2[1]],
+                )
 
-    return pd.DataFrame(
+    result = pd.DataFrame(
         parsed_rows,
         columns=["Регион", *PART_1_COLUMNS, *PART_2_COLUMNS],
     )
+    result.attrs["overview_unavailable"] = overview_unavailable
+    return result

@@ -2,6 +2,9 @@
 Skripta za sredjivanje podataka o stanovnistvu. Prima Excel tabele i PDF publikaciju Popisa 2002.
 
 Za PDF Popisa 2002. izaberi početnu stranu (podrazumevano 14). Skripta preskače početne grafikone i zbirne procentualne tabele, a čita detaljnu tabelu sa susednih strana „Deo 1“ i „Deo 2“.
+The opening overview table is optional; if it is absent, the detailed rows are still loaded and the app reports that the additional Beograd-naselje row is unavailable.
+
+For 2002 census tables, the hierarchy recognizes Central Serbia, Vojvodina, and Kosovo and Metohija as macroregions when those rows are present. Administrative district (`okrug`) rows are categorized separately from municipalities; the app does not add geography absent from the source table.
 
 ## Svrha
 Skripta uzima RZS podatke koji su predvidjeni za gledanje, i sredjuje ih kako bi mogli da se koriste za filtiranje i pravljenje grafikona.

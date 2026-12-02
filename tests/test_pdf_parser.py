@@ -62,6 +62,7 @@ class PdfParserTests(unittest.TestCase):
             result = parse_ethnicity_pdf(b"test", start_page=17)
 
         self.assertNotIn("Пол", result.columns)
+        self.assertFalse(result.attrs["overview_unavailable"])
         self.assertEqual(list(result.columns), ["Регион", *PART_1_COLUMNS, *PART_2_COLUMNS])
         self.assertEqual(result.loc[0, "Регион"], "Тест")
         self.assertEqual(result.loc[0, ["Укупно", "Срби", "Немци"]].tolist(), [100, 80, 5])
@@ -80,6 +81,56 @@ class PdfParserTests(unittest.TestCase):
 
         self.assertEqual(row[0], "Београд-насеље")
         self.assertEqual(row[1][:2], [110, 90])
+
+    def test_missing_optional_overview_does_not_block_detailed_table(self):
+        part_1_words = [
+            (1, 150, 8, 159, "Тест", 0, 0, 0),
+            (11, 150, 19, 159, "100", 0, 0, 1),
+        ]
+        part_2_words = [
+            (1, 150, 8, 159, "Тест", 0, 0, 0),
+            (11, 150, 19, 159, "5", 0, 0, 1),
+        ]
+        document = [FakePage(None, []) for _ in range(18)]
+        document[16] = FakePage(1, part_1_words)
+        document[17] = FakePage(2, part_2_words)
+
+        with patch("pdf_parser.pymupdf.open", return_value=document):
+            result = parse_ethnicity_pdf(b"test", start_page=14)
+
+        self.assertEqual(result["Регион"].tolist(), ["Тест"])
+        self.assertTrue(result.attrs["overview_unavailable"])
+
+    def test_inserts_overview_row_when_both_parts_are_available(self):
+        detailed_part_1 = [
+            (1, 150, 8, 159, "Град Београд", 0, 0, 0),
+            (11, 150, 19, 159, "100", 0, 0, 1),
+        ]
+        detailed_part_2 = [
+            (1, 150, 8, 159, "Град Београд", 0, 0, 0),
+            (11, 150, 19, 159, "5", 0, 0, 1),
+        ]
+        overview_part_1 = [
+            (1, 150, 8, 159, "Београд-насеље", 0, 0, 0),
+            (11, 150, 19, 159, "110", 0, 0, 1),
+        ]
+        overview_part_2 = [
+            (1, 150, 8, 159, "Београд-насеље", 0, 0, 0),
+            (11, 150, 19, 159, "7", 0, 0, 1),
+        ]
+        document = [FakePage(None, []) for _ in range(18)]
+        document[14] = FakePage(1, overview_part_1)
+        document[15] = FakePage(2, overview_part_2)
+        document[16] = FakePage(1, detailed_part_1)
+        document[17] = FakePage(2, detailed_part_2)
+
+        with patch("pdf_parser.pymupdf.open", return_value=document):
+            result = parse_ethnicity_pdf(b"test", start_page=14)
+
+        self.assertEqual(
+            result["Регион"].tolist(), ["Град Београд", "Београд-насеље"]
+        )
+        self.assertFalse(result.attrs["overview_unavailable"])
 
     def test_rejects_nonpositive_start_page(self):
         with self.assertRaisesRegex(ValueError, "at least 1"):

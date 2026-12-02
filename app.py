@@ -9,6 +9,7 @@ import streamlit as st
 
 from matplotlib.colors import ListedColormap
 
+from geography import HIERARCHY_COLS, LEVELS, build_geographic_hierarchy
 from pdf_parser import parse_ethnicity_pdf
 
 st.set_page_config(page_title="Sredi mi podatke!!!", layout="wide")
@@ -29,8 +30,6 @@ tab20_colors.append(new_color)
 custom_tab21 = ListedColormap(tab20_colors)
 
 ID_COLS = ["Регион"]
-LEVELS = ["Serbia", "Macroregion", "Oblast", "Region", "Municipality"]
-HIERARCHY_COLS = ["Serbia", "Macroregion", "Oblast", "Region", "Municipality"]
 EXCLUDED_GROUPS = {"Остали", "Регионална припадност", "Нису се изјаснили", "Непознато"}
 
 # Structural header -> short Serbian header
@@ -100,7 +99,10 @@ def load_and_clean(file_bytes, file_name, header_row, footer_rows, extra_cols):
 
 @st.cache_data(show_spinner="Reading PDF table...")
 def load_pdf_and_clean(file_bytes, start_page):
-    return clean_dataframe(parse_ethnicity_pdf(file_bytes, start_page))
+    parsed = parse_ethnicity_pdf(file_bytes, start_page)
+    overview_unavailable = parsed.attrs["overview_unavailable"]
+    data, value_cols = clean_dataframe(parsed)
+    return data, value_cols, overview_unavailable
 
 
 def clean_dataframe(df, footer_rows=0, extra_cols=0):
@@ -148,55 +150,9 @@ def clean_dataframe(df, footer_rows=0, extra_cols=0):
     })
     df = df.loc[~excluded].copy()
 
-    def classify_region(name):
-        normalized = (
-            str(name).strip().casefold().replace("–", "-").replace("—", "-")
-        )
-        normalized = " ".join(normalized.split())
-        if normalized in {
-            "србија", "република србија", "serbia", "republic of serbia"
-        }:
-            return "Serbia"
-        if normalized in {"централна србија", "војводина"}:
-            return "Macroregion"
-        if normalized == "град београд":
-            return "Region"
-        if "србија -" in normalized or "serbia -" in normalized:
-            return "Macroregion"
-        if "област" in normalized or "oblast" in normalized:
-            return "Oblast"
-        if "регион" in normalized or "region" in normalized:
-            return "Region"
-        return "Municipality"
-
-    df["Geographic level"] = df["Регион"].map(classify_region)
-
-    hierarchy = {column: pd.NA for column in HIERARCHY_COLS}
-    aligned_rows = []
-    for name, level in zip(df["Регион"], df["Geographic level"]):
-        if level == "Serbia":
-            hierarchy = {column: pd.NA for column in HIERARCHY_COLS}
-            hierarchy["Serbia"] = name
-        elif level == "Macroregion":
-            hierarchy["Macroregion"] = name
-            hierarchy["Oblast"] = pd.NA
-            hierarchy["Region"] = pd.NA
-            hierarchy["Municipality"] = pd.NA
-        elif level == "Oblast":
-            hierarchy["Oblast"] = name
-            hierarchy["Region"] = pd.NA
-            hierarchy["Municipality"] = pd.NA
-        elif level == "Region":
-            if str(name).strip().casefold() == "град београд":
-                hierarchy["Macroregion"] = pd.NA
-                hierarchy["Oblast"] = pd.NA
-            hierarchy["Region"] = name
-            hierarchy["Municipality"] = pd.NA
-        else:
-            hierarchy["Municipality"] = name
-        aligned_rows.append(hierarchy.copy())
-    aligned = pd.DataFrame(aligned_rows, index=df.index)
-    df[HIERARCHY_COLS] = aligned[HIERARCHY_COLS]
+    df["Geographic level"], aligned = build_geographic_hierarchy(df["Регион"])
+    aligned.index = df.index
+    df[HIERARCHY_COLS] = aligned
     df = df.drop(columns=[column for column in EXCLUDED_GROUPS if column in df.columns])
 
     identity_cols = ID_COLS + (["Пол"] if "Пол" in df.columns else [])
@@ -295,14 +251,23 @@ else:
 
 try:
     if is_pdf:
-        data, value_cols = load_pdf_and_clean(uploaded.getvalue(), int(start_page))
+        data, value_cols, overview_unavailable = load_pdf_and_clean(
+            uploaded.getvalue(), int(start_page)
+        )
     else:
         data, value_cols = load_and_clean(
             uploaded.getvalue(), uploaded.name, int(header_row), int(footer_rows), int(extra_cols)
         )
+        overview_unavailable = False
 except Exception as e:
     st.error(f"Could not read the file: {e}")
     st.stop()
+
+if overview_unavailable:
+    st.warning(
+        "The opening overview table was not found. Detailed rows were loaded, "
+        "but the additional Beograd-naselje row is unavailable."
+    )
 
 with st.sidebar:
     st.header("Filters")
