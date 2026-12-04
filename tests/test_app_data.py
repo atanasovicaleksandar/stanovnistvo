@@ -1,3 +1,4 @@
+import io
 import unittest
 
 import pandas as pd
@@ -8,12 +9,15 @@ from app import (
     _geographic_key,
     _geographic_level,
     _legacy_1991_geography_label,
+    _geographic_key,
     add_geographic_hierarchy_aggregates,
     area_options_for_levels,
     build_figure,
     clean_dataframe,
+    custom_tab22,
     filter_geographies,
     municipality_match_report,
+    parse_legacy_census_excel,
     region_pivot,
 )
 
@@ -102,6 +106,54 @@ class CensusDataTests(unittest.TestCase):
         self.assertEqual(_geographic_level("Београдски регион"), "Region")
         self.assertEqual(_geographic_level("Општина Суботица"), "Municipality")
         self.assertIsNone(_geographic_level("Укупно"))
+
+    def test_legacy_heading_macroregions_are_aggregated_for_1981_and_1991(self):
+        source_rows = [
+            ["Географска јединица", "Срби", "Албанци", "Бугари"],
+            ["Централна Србија", None, None, None],
+            ["Београд", 100, 10, 5],
+            ["Војводина", None, None, None],
+            ["Нови Сад", 200, 20, 10],
+        ]
+        uploaded_frames = []
+        for year in (1981, 1991):
+            workbook = io.BytesIO()
+            pd.DataFrame(source_rows).to_excel(
+                workbook, index=False, header=False, engine="openpyxl"
+            )
+            parsed = parse_legacy_census_excel(
+                workbook.getvalue(), f"popis-{year}.xlsx", year
+            )
+            cleaned, _ = clean_dataframe(parsed, census_year=year)
+            cleaned[YEAR_COL] = year
+            cleaned[AREA_KEY_COL] = [
+                _geographic_key(name, level)
+                for name, level in zip(cleaned["Регион"], cleaned["Geographic level"])
+            ]
+            uploaded_frames.append(cleaned)
+
+        result = add_geographic_hierarchy_aggregates(
+            pd.concat(uploaded_frames, ignore_index=True, sort=False)
+        )
+        macroregions = result.loc[
+            result["Geographic level"].eq("Macroregion")
+            & result[YEAR_COL].isin([1981, 1991]),
+            [YEAR_COL, "Регион", "Срби"],
+        ].sort_values([YEAR_COL, "Регион"])
+
+        self.assertEqual(
+            list(macroregions.itertuples(index=False, name=None)),
+            [
+                (1981, "Војводина", 200),
+                (1981, "Централна Србија", 100),
+                (1991, "Војводина", 200),
+                (1991, "Централна Србија", 100),
+            ],
+        )
+
+    def test_ethnicity_palette_has_22_colors_with_light_red_last(self):
+        self.assertEqual(len(custom_tab22.colors), 22)
+        self.assertEqual(custom_tab22.colors[-1], "#FF9999")
 
     def test_geographic_key_matches_cyrillic_and_latin_name_variants(self):
         cyrillic_key = _geographic_key("Општина Суботица", "Municipality")

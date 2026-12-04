@@ -18,6 +18,52 @@ from app import (
 
 
 class UploadLoadingTests(unittest.TestCase):
+    def test_legacy_upload_keeps_macroregions_with_default_layout_settings(self):
+        for year, vojvodina_heading in (
+            (1981, "САП Војводина"),
+            (1991, "Аутономна покрајина Војводина"),
+        ):
+            central_serbia_heading = (
+                "СР Србија-терит.СР ван САП"
+                if year == 1981
+                else "Централна Србија"
+            )
+            source_rows = [
+                ["Географска јединица", "Срби", "Албанци", "Бугари"],
+                [central_serbia_heading, None, None, None],
+                ["Београд", 100, 10, 5],
+                [vojvodina_heading, None, None, None],
+                ["Нови Сад", 200, 20, 10],
+                [
+                    "САП Косово и Метохија" if year == 1981 else "Косово и Метохија",
+                    None,
+                    None,
+                    None,
+                ],
+                ["Приштина", 50, 20, 5],
+            ]
+            workbook = io.BytesIO()
+            pd.DataFrame(source_rows).to_excel(
+                workbook, index=False, header=False, engine="openpyxl"
+            )
+            uploaded_file = SimpleNamespace(
+                name=f"popis-{year}.xlsx",
+                getvalue=lambda content=workbook.getvalue(): content,
+            )
+
+            data, value_cols, _ = load_uploaded_file(
+                uploaded_file, year, 14, 1, 4, 3
+            )
+            result = add_geographic_hierarchy_aggregates(data)
+            macroregions = filter_geographies(
+                result, selected_levels=["Macroregion"]
+            ).set_index("Регион")["Срби"]
+
+            self.assertEqual(value_cols, ["Срби", "Албанци", "Бугари"])
+            self.assertEqual(macroregions["Централна Србија"], 100)
+            self.assertEqual(macroregions["Војводина"], 200)
+            self.assertEqual(macroregions["Косово и Метохија"], 50)
+
     def test_pdf_upload_uses_pdf_loader_and_adds_census_metadata(self):
         uploaded_file = SimpleNamespace(
             name="popis-2002.pdf",

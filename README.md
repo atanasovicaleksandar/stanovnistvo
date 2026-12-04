@@ -10,7 +10,7 @@ U osnovi, ovo je bila praksa da se podaci iz različitih popisnih tabela dovode 
 
 Prva i najvažnija stvar je bila da zbirne stavke Srbije, regiona, oblasti i opština imaju označen geografski nivo. To je bilo problematično zato što su se u prikazu mogle pojaviti i agregati i osnovne jedinice, pa bi se na kraju sabiranje dešavalo sa pogrešnim logikom. Zato je rešeno da se podrazumevano prikazuju samo opštine, a da se zbirne stavke ne dodaju automatski. Zbir Srbije se uključuje tek kada se izričito izabere u filteru oblasti.
 
-Drugi problem je bio sa bojama u grafikonima. Koristili smo tab20, a u pitanju je bilo 21 etničko grupisanje, pa je trebalo dodati još jedan hex kod koji pokriva tu dodatnu kategoriju. To je rešeno dodatnim color entry-om, tako da grafikon više ne dobija “nedostajući” segment.
+Drugi problem je bio sa bojama u grafikonima. Koristili smo tab20, a u pitanju su 22 etničke grupe, pa su dodate dve boje, uključujući svetlocrvenu za 22. kategoriju.
 
 Još jedan problem je bio vezan za više fajlova odjednom. U aplikaciji može da se ucita više fajlova, a svaki fajl se bira sa godinom popisa pre učitavanja, i onda se ta godina upisuje u kolonu `Год пописа`. Godina se može prepoznati iz naziva fajla, ali može i ručno da se promeni. Ovo je bilo važno zato što se podaci iz više popisa moraju porediti u zajedničkom formatu, a ne samo “povuci i spoji”.
 
@@ -28,9 +28,10 @@ Deo procesa bi bio i da se to uzme u obzir i da za 2002 popisnu godinu postoji t
 Najvažniji rešeni problemi su sledeći:
 
 - Zbirne stavke Srbije, regiona, oblasti i opština imaju geografski nivo.
+- Naslovi za Централна Србија и Војводина у tabelama iz 1981. i 1991. čuvaju hijerarhiju za izvedene zbirne redove.
 - Podrazumevano se prikazuju samo opštine, čime se izbegava njihovo sabiranje sa agregatima.
 - Zbir Srbije se uključuje samo kada se izabere u filteru oblasti.
-- Boje u grafikonima su korigovane tako da podržavaju 21 etničku kategoriju.
+- Boje u grafikonima su korigovane tako da podržavaju 22 etničke kategorije.
 - Učitavanje više fajlova je rešeno kroz “godinu popisa” po fajlu.
 - Pol se automatski filtrira ako postoji kolona `Пол`.
 - Poređenje kroz godine je bolje definisano i zaštitno postavljeno.
@@ -70,7 +71,7 @@ In practice, this was about bringing data from different census tables into one 
 
 The first big issue was that aggregate rows for Serbia, regions, areas, and municipalities all had a geographic level assigned. That was problematic because the display could include both aggregates and base units, which led to incorrect summing logic. The solution was to show only municipalities by default, and to avoid automatically adding aggregate rows. The aggregate for Serbia is included only when explicitly selected in the area filter.
 
-Another issue was with chart colors. We were using tab20, but the data included 21 ethnic categories, so one extra hex color was needed to cover the additional category. That was fixed by adding one extra color value so the chart no longer misses a segment.
+Another issue was with chart colors. We were using tab20, but the data includes 22 ethnic groups, so two colors were added, including light red for the 22nd category.
 
 There was also a problem with loading multiple files at once. The app allows several files to be uploaded, and each file is assigned a census year before loading, which is then written into the `Год пописа` column. The year can be recognized from the file name, but it can also be changed manually. This was necessary because data from multiple census years must be compared in a common format and not just merged blindly.
 
@@ -85,9 +86,10 @@ There was also a key matching issue across censuses. The script uses a normalize
 The main resolved issues are:
 
 - Aggregate rows for Serbia, regions, areas, and municipalities have a geographic level.
+- Central Serbia and Vojvodina headings in 1981 and 1991 tables are retained to build macroregion totals.
 - Only municipalities are shown by default, which avoids summing them together with aggregates.
 - The aggregate for Serbia is included only when selected in the area filter.
-- Chart colors were corrected to support 21 ethnic categories.
+- Chart colors were corrected to support 22 ethnic categories.
 - Loading multiple files works through per-file census-year assignment.
 - Gender is automatically filtered when the `Пол` column exists.
 - Comparing across years is better defined and guarded.

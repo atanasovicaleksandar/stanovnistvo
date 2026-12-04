@@ -17,18 +17,21 @@ from pdf_parser import parse_ethnicity_pdf
 # 1. Get the original 20 colors as RGB tuples
 tab20_colors = list(plt.cm.tab20.colors)
 
-# 2. Define your 21st color (Hex or RGB tuple)
+# 2. Define the 21st and 22nd colors (Hex or RGB tuples)
 new_color = '#B59C7B' 
+light_red = "#d45b46"
 
-# 3. Append it to the list
+# 3. Append them to the list
 tab20_colors.append(new_color)
+tab20_colors.append(light_red)
 
 # 4. Create the new colormap
-custom_tab21 = ListedColormap(tab20_colors)
+custom_tab22 = ListedColormap(tab20_colors)
 
 ID_COLS = ["Регион"]
 YEAR_COL = "Год пописа"
 AREA_KEY_COL = "Geographic key"
+LEGACY_MACROREGION_COL = "Историјски макрорегион"
 CENSUS_YEARS = [2022, 2011, 2002, 1991, 1981]
 OTHER_YEAR = "Other year"
 LEVELS = ["Serbia", "Macroregion", "Oblast", "Region", "Municipality"]
@@ -182,7 +185,7 @@ def _geographic_level(value):
     raw_name = str(value).strip().casefold()
     if raw_name in {"serbia", "republic of serbia"}:
         return "Serbia"
-    if raw_name in {"central serbia"}:
+    if _macroregion_label(value):
         return "Macroregion"
 
     normalized = _normalized_geography_name(value)
@@ -190,7 +193,7 @@ def _geographic_level(value):
     if normalized in {"србија", "република србија"}:
         return "Serbia"
     if normalized in {
-        "централна србија", "војводина", "србија север", "србија југ",
+        "србија север", "србија југ",
         "република србија север", "република србија југ",
         "србијасевер", "србијајуг",
     }:
@@ -357,6 +360,30 @@ def _legacy_1991_geography_label(value):
     return label
 
 
+def _macroregion_label(value):
+    normalized = _normalized_geography_name(value)
+    if normalized.startswith("ср србија") and "терит" in normalized and "ван сап" in normalized:
+        return "Централна Србија"
+    return {
+        "централна србија": "Централна Србија",
+        "војводина": "Војводина",
+        "ап војводина": "Војводина",
+        "сап војводина": "Војводина",
+        "аутономна покрајина војводина": "Војводина",
+        "социјалистичка аутономна покрајина војводина": "Војводина",
+        "косово": "Косово и Метохија",
+        "косово и метохија": "Косово и Метохија",
+        "ап косово": "Косово и Метохија",
+        "сап косово": "Косово и Метохија",
+        "ап косово и метохија": "Косово и Метохија",
+        "сап косово и метохија": "Косово и Метохија",
+        "аутономна покрајина косово": "Косово и Метохија",
+        "аутономна покрајина косово и метохија": "Косово и Метохија",
+        "социјалистичка аутономна покрајина косово": "Косово и Метохија",
+        "социјалистичка аутономна покрајина косово и метохија": "Косово и Метохија",
+    }.get(normalized)
+
+
 def _legacy_numeric_value(value):
     if value in (None, "", "-", "—"):
         return False
@@ -418,7 +445,7 @@ def parse_legacy_census_excel(file_bytes, file_name, census_year=None):
     if not groups:
         raise ValueError("No ethnicity groups found in the legacy census header.")
 
-    current_region = None
+    current_macroregion = None
     rows = []
     for idx in range(header_idx + 1, len(workbook)):
         row = workbook.iloc[idx].tolist()
@@ -429,24 +456,30 @@ def parse_legacy_census_excel(file_bytes, file_name, census_year=None):
             first_cell = _legacy_tuple_label(first_cell)
         if not first_cell or _legacy_summary_name(first_cell):
             continue
+        row_macroregion = _macroregion_label(first_cell)
+        if row_macroregion:
+            first_cell = row_macroregion
 
         data_values = row[1:1 + len(groups)]
         data_values.extend([None] * (len(groups) - len(data_values)))
         has_data = any(_legacy_numeric_value(value) for value in data_values)
 
         if has_data:
+            if row_macroregion:
+                current_macroregion = row_macroregion
             records = {"Регион": first_cell}
+            if current_macroregion:
+                records[LEGACY_MACROREGION_COL] = current_macroregion
             for group, value in zip(groups, data_values):
                 if _legacy_numeric_value(value):
                     records[group] = pd.to_numeric(value, errors="coerce")
                 else:
                     records[group] = pd.NA
             rows.append(records)
-            current_region = None
             continue
 
-        if first_cell not in {"У К У П Н О", "У ГРАДСКИМ", "У ОСТАЛИМ"}:
-            current_region = first_cell
+        if row_macroregion:
+            current_macroregion = row_macroregion
 
     if not rows:
         raise ValueError("Legacy census workbook had no parsable rows.")
@@ -479,8 +512,8 @@ def load_and_clean(file_bytes, file_name, header_row, footer_rows, extra_cols, c
         if _legacy_census_file_name_looks_like_supported(file_name) or census_year in {1981, 1991}:
             return clean_dataframe(
                 parse_legacy_census_excel(file_bytes, file_name, census_year),
-                footer_rows,
-                extra_cols,
+                0,
+                0,
                 census_year,
             )
         df = pd.read_excel(
@@ -584,7 +617,7 @@ def clean_dataframe(df, footer_rows=0, extra_cols=0, census_year=None):
             "србија", "република србија", "serbia", "republic of serbia"
         }:
             return "Serbia"
-        if normalized in {"централна србија", "војводина"}:
+        if _macroregion_label(name):
             return "Macroregion"
         if normalized == "град београд":
             return "Region"
@@ -598,9 +631,16 @@ def clean_dataframe(df, footer_rows=0, extra_cols=0, census_year=None):
 
     df["Geographic level"] = df["Регион"].map(classify_region)
 
+    source_macroregions = (
+        df[LEGACY_MACROREGION_COL]
+        if LEGACY_MACROREGION_COL in df.columns
+        else pd.Series(pd.NA, index=df.index)
+    )
     hierarchy = {column: pd.NA for column in HIERARCHY_COLS}
     aligned_rows = []
-    for name, level in zip(df["Регион"], df["Geographic level"]):
+    for name, level, source_macroregion in zip(
+        df["Регион"], df["Geographic level"], source_macroregions
+    ):
         if level == "Serbia":
             hierarchy = {column: pd.NA for column in HIERARCHY_COLS}
             hierarchy["Serbia"] = name
@@ -621,9 +661,13 @@ def clean_dataframe(df, footer_rows=0, extra_cols=0, census_year=None):
             hierarchy["Municipality"] = pd.NA
         else:
             hierarchy["Municipality"] = name
+        if level != "Serbia" and pd.notna(source_macroregion):
+            hierarchy["Macroregion"] = source_macroregion
         aligned_rows.append(hierarchy.copy())
     aligned = pd.DataFrame(aligned_rows, index=df.index)
     df[HIERARCHY_COLS] = aligned[HIERARCHY_COLS]
+    if LEGACY_MACROREGION_COL in df.columns:
+        df = df.drop(columns=[LEGACY_MACROREGION_COL])
     df = df.drop(columns=[column for column in EXCLUDED_GROUPS if column in df.columns])
 
     identity_cols = ID_COLS + [AREA_KEY_COL] + (["Пол"] if "Пол" in df.columns else [])
@@ -843,7 +887,7 @@ def build_figure(kind, long, groups, top_n, as_share, log_scale, title):
         pv = region_pivot(long, groups, top_n, as_share)
         fig, ax = plt.subplots(figsize=(max(8, 0.6 * len(pv)), 6))
         pv.plot(kind="bar", stacked=True, ax=ax,
-            color=sns.color_palette(custom_tab21.colors, n_colors=len(pv.columns)))
+            color=sns.color_palette(custom_tab22.colors, n_colors=len(pv.columns)))
         ax.legend(bbox_to_anchor=(1.02, 1), loc="upper left")
         ax.set_ylabel("%" if as_share else "Број становника")
 
