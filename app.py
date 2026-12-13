@@ -198,7 +198,7 @@ def _geographic_level(value):
         "србијасевер", "србијајуг",
     }:
         return "Macroregion"
-    if "област" in words:
+    if "област" in words or "округ" in words or "okrug" in words:
         return "Oblast"
     if "регион" in words:
         return "Region"
@@ -623,7 +623,7 @@ def clean_dataframe(df, footer_rows=0, extra_cols=0, census_year=None):
             return "Region"
         if "србија -" in normalized or "serbia -" in normalized:
             return "Macroregion"
-        if "област" in normalized or "oblast" in normalized:
+        if any(term in normalized for term in ("област", "oblast", "округ", "okrug")):
             return "Oblast"
         if "регион" in normalized or "region" in normalized:
             return "Region"

@@ -103,6 +103,8 @@ class CensusDataTests(unittest.TestCase):
         self.assertEqual(_geographic_level("Србијасевер"), "Macroregion")
         self.assertEqual(_geographic_level("Србијајуг"), "Macroregion")
         self.assertEqual(_geographic_level("Јужнобачка област"), "Oblast")
+        self.assertEqual(_geographic_level("Јужнобачки управни округ"), "Oblast")
+        self.assertEqual(_geographic_level("South Bačka administrative okrug"), "Oblast")
         self.assertEqual(_geographic_level("Београдски регион"), "Region")
         self.assertEqual(_geographic_level("Општина Суботица"), "Municipality")
         self.assertIsNone(_geographic_level("Укупно"))
@@ -327,6 +329,28 @@ class CensusDataTests(unittest.TestCase):
                 "municipality:суботица",
             ],
         )
+
+    def test_clean_dataframe_maps_2002_districts_to_oblast_and_keeps_parent(self):
+        source = pd.DataFrame(
+            {
+                "Регион": [
+                    "Централна Србија",
+                    "Шумадијски управни округ",
+                    "Крагујевац",
+                ],
+                "Срби": [1000, 500, 300],
+            }
+        )
+
+        cleaned, _ = clean_dataframe(source)
+
+        self.assertEqual(
+            cleaned["Geographic level"].tolist(),
+            ["Macroregion", "Oblast", "Municipality"],
+        )
+        self.assertEqual(cleaned.loc[1, "Macroregion"], "Централна Србија")
+        self.assertEqual(cleaned.loc[1, "Oblast"], "Шумадијски управни округ")
+        self.assertEqual(cleaned.loc[2, "Oblast"], "Шумадијски управни округ")
 
     def test_2022_regions_and_oblasts_are_aggregated_from_municipalities(self):
         source = pd.DataFrame(
