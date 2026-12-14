@@ -181,7 +181,7 @@ SPECIAL_OBLAST_TO_REGION = {
 }
 
 
-def _geographic_level(value):
+def _geographic_level(value, census_year=None):
     raw_name = str(value).strip().casefold()
     if raw_name in {"serbia", "republic of serbia"}:
         return "Serbia"
@@ -200,9 +200,9 @@ def _geographic_level(value):
         return "Macroregion"
     if "област" in words or "округ" in words or "okrug" in words:
         return "Oblast"
-    if "регион" in words:
-        return "Region"
     if normalized == "град београд":
+        return "Oblast" if census_year == 2002 else "Region"
+    if "регион" in words:
         return "Region"
     if normalized in SUMMARY_GEOGRAPHIES or normalized.startswith(
         ("укупно ", "свега ", "у градским ", "у осталим ", "у сеоским ")
@@ -526,10 +526,10 @@ def load_and_clean(file_bytes, file_name, header_row, footer_rows, extra_cols, c
 
 
 @st.cache_data(show_spinner="Reading PDF table...")
-def load_pdf_and_clean(file_bytes, start_page):
+def load_pdf_and_clean(file_bytes, start_page, census_year=None):
     parsed = parse_ethnicity_pdf(file_bytes, start_page)
     overview_unavailable = parsed.attrs["overview_unavailable"]
-    data, value_cols = clean_dataframe(parsed)
+    data, value_cols = clean_dataframe(parsed, census_year=census_year)
     return data, value_cols, overview_unavailable
 
 
@@ -539,7 +539,9 @@ def load_uploaded_file(
     is_pdf = uploaded_file.name.lower().endswith(".pdf")
     if is_pdf:
         data, value_cols, overview_unavailable = load_pdf_and_clean(
-            uploaded_file.getvalue(), start_page
+            uploaded_file.getvalue(),
+            start_page,
+            None if census_year == OTHER_YEAR else census_year,
         )
     else:
         data, value_cols = load_and_clean(
@@ -554,7 +556,10 @@ def load_uploaded_file(
 
     data = data.copy()
     data[YEAR_COL] = census_year
-    data["Geographic level"] = data["Регион"].map(_geographic_level)
+    year_for_classification = None if census_year == OTHER_YEAR else census_year
+    data["Geographic level"] = data["Регион"].map(
+        lambda name: _geographic_level(name, year_for_classification)
+    )
     data = data.loc[data["Geographic level"].notna()].copy()
     data[AREA_KEY_COL] = [
         _geographic_key(name, level)
@@ -620,12 +625,13 @@ def clean_dataframe(df, footer_rows=0, extra_cols=0, census_year=None):
         if _macroregion_label(name):
             return "Macroregion"
         if normalized == "град београд":
-            return "Region"
+            return "Oblast" if census_year == 2002 else "Region"
         if "србија -" in normalized or "serbia -" in normalized:
             return "Macroregion"
-        if any(term in normalized for term in ("област", "oblast", "округ", "okrug")):
+        geography_words = set(_normalized_geography_name(name).split())
+        if geography_words.intersection({"област", "округ"}):
             return "Oblast"
-        if "регион" in normalized or "region" in normalized:
+        if "регион" in geography_words or "region" in normalized:
             return "Region"
         return "Municipality"
 

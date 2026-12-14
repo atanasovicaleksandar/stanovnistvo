@@ -106,6 +106,10 @@ class CensusDataTests(unittest.TestCase):
         self.assertEqual(_geographic_level("Јужнобачки управни округ"), "Oblast")
         self.assertEqual(_geographic_level("South Bačka administrative okrug"), "Oblast")
         self.assertEqual(_geographic_level("Београдски регион"), "Region")
+        self.assertEqual(_geographic_level("Град Београд"), "Region")
+        self.assertEqual(_geographic_level("Град Београд", 2002), "Oblast")
+        self.assertEqual(_geographic_level("Округлица"), "Municipality")
+        self.assertEqual(_geographic_level("Власина Округлица"), "Municipality")
         self.assertEqual(_geographic_level("Општина Суботица"), "Municipality")
         self.assertIsNone(_geographic_level("Укупно"))
 
@@ -351,6 +355,27 @@ class CensusDataTests(unittest.TestCase):
         self.assertEqual(cleaned.loc[1, "Macroregion"], "Централна Србија")
         self.assertEqual(cleaned.loc[1, "Oblast"], "Шумадијски управни округ")
         self.assertEqual(cleaned.loc[2, "Oblast"], "Шумадијски управни округ")
+
+    def test_clean_dataframe_maps_2002_beograd_and_settlements_correctly(self):
+        source = pd.DataFrame(
+            {
+                "Регион": [
+                    "Округлица",
+                    "Власина Округлица",
+                    "Град Београд",
+                    "Барајево",
+                ],
+                "Срби": [10, 20, 100, 30],
+            }
+        )
+
+        cleaned, _ = clean_dataframe(source, census_year=2002)
+
+        self.assertEqual(
+            cleaned["Geographic level"].tolist(),
+            ["Municipality", "Municipality", "Oblast", "Municipality"],
+        )
+        self.assertEqual(cleaned.loc[3, "Oblast"], "Град Београд")
 
     def test_2022_regions_and_oblasts_are_aggregated_from_municipalities(self):
         source = pd.DataFrame(

@@ -69,7 +69,9 @@ class UploadLoadingTests(unittest.TestCase):
             name="popis-2002.pdf",
             getvalue=lambda: b"pdf",
         )
-        parsed = pd.DataFrame({"Регион": ["Општина А"], "Срби": [10]})
+        parsed = pd.DataFrame(
+            {"Регион": ["Град Београд", "Барајево"], "Срби": [100, 10]}
+        )
 
         with patch(
             "app.load_pdf_and_clean",
@@ -79,13 +81,16 @@ class UploadLoadingTests(unittest.TestCase):
                 uploaded_file, 2002, 14, 1, 4, 3
             )
 
-        pdf_loader.assert_called_once_with(b"pdf", 14)
+        pdf_loader.assert_called_once_with(b"pdf", 14, 2002)
         excel_loader.assert_not_called()
         self.assertEqual(value_cols, ["Срби"])
         self.assertTrue(overview_unavailable)
-        self.assertEqual(data[YEAR_COL].tolist(), [2002])
-        self.assertEqual(data["Geographic level"].tolist(), ["Municipality"])
-        self.assertEqual(data[AREA_KEY_COL].tolist(), ["municipality:а"])
+        self.assertEqual(data[YEAR_COL].tolist(), [2002, 2002])
+        self.assertEqual(data["Geographic level"].tolist(), ["Oblast", "Municipality"])
+        self.assertEqual(
+            data[AREA_KEY_COL].tolist(),
+            ["oblast:београд", "municipality:барајево"],
+        )
 
     def test_excel_upload_uses_excel_loader_and_preserves_other_year_choice(self):
         uploaded_file = SimpleNamespace(
