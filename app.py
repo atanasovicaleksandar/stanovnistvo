@@ -150,6 +150,7 @@ def _canonical_geography_label(value):
     label = str(value).strip()
     normalized = _normalized_geography_name(label)
     canonical_names = {
+        "град београд": "Београдска област",
         "г милановац": "Горњи Милановац",
         "горњи милановац": "Горњи Милановац",
         "срем карловци": "Сремски Карловци",
@@ -181,6 +182,12 @@ SPECIAL_OBLAST_TO_REGION = {
 }
 
 
+def _canonical_region_label(value):
+    if value is None or pd.isna(value):
+        return value
+    return _canonical_geography_label(value)
+
+
 def _geographic_level(value, census_year=None):
     raw_name = str(value).strip().casefold()
     if raw_name in {"serbia", "republic of serbia"}:
@@ -201,7 +208,7 @@ def _geographic_level(value, census_year=None):
     if "област" in words or "округ" in words or "okrug" in words:
         return "Oblast"
     if normalized == "град београд":
-        return "Oblast" if census_year == 2002 else "Region"
+        return "Oblast"
     if "регион" in words:
         return "Region"
     if normalized in SUMMARY_GEOGRAPHIES or normalized.startswith(
@@ -597,7 +604,6 @@ def clean_dataframe(df, footer_rows=0, extra_cols=0, census_year=None):
     # (Forward-filling the numbers would copy values into cells that were '-'.)
     identity_cols = ID_COLS + (["Пол"] if "Пол" in df.columns else [])
     df[identity_cols] = df[identity_cols].ffill()
-
     region_names = df["Регион"].astype(str)
     normalized_region_names = (
         region_names.str.casefold()
@@ -606,12 +612,16 @@ def clean_dataframe(df, footer_rows=0, extra_cols=0, census_year=None):
         .str.strip()
     )
     excluded = region_names.str.contains(
-        r"gradska|ostala|градска|остала", case=False, regex=True, na=False
+        r"^(?:gradska|ostala|градска|остала)(?:\s|$)",
+        case=False,
+        regex=True,
+        na=False,
     )
     excluded |= normalized_region_names.isin({
         "србија - север", "србија - југ", "srbija - sever", "srbija - jug"
     })
     df = df.loc[~excluded].copy()
+    df["Регион"] = df["Регион"].map(_canonical_region_label)
 
     def classify_region(name):
         normalized = (
@@ -625,7 +635,7 @@ def clean_dataframe(df, footer_rows=0, extra_cols=0, census_year=None):
         if _macroregion_label(name):
             return "Macroregion"
         if normalized == "град београд":
-            return "Oblast" if census_year == 2002 else "Region"
+            return "Oblast"
         if "србија -" in normalized or "serbia -" in normalized:
             return "Macroregion"
         geography_words = set(_normalized_geography_name(name).split())
@@ -657,7 +667,11 @@ def clean_dataframe(df, footer_rows=0, extra_cols=0, census_year=None):
             hierarchy["Municipality"] = pd.NA
         elif level == "Oblast":
             hierarchy["Oblast"] = name
-            hierarchy["Region"] = pd.NA
+            region_name = SPECIAL_OBLAST_TO_REGION.get(
+                _normalized_geography_name(name)
+            )
+            if region_name:
+                hierarchy["Region"] = region_name
             hierarchy["Municipality"] = pd.NA
         elif level == "Region":
             if str(name).strip().casefold() == "град београд":
@@ -672,6 +686,10 @@ def clean_dataframe(df, footer_rows=0, extra_cols=0, census_year=None):
         aligned_rows.append(hierarchy.copy())
     aligned = pd.DataFrame(aligned_rows, index=df.index)
     df[HIERARCHY_COLS] = aligned[HIERARCHY_COLS]
+    df[AREA_KEY_COL] = [
+        _geographic_key(name, level)
+        for name, level in zip(df["Регион"], df["Geographic level"])
+    ]
     if LEGACY_MACROREGION_COL in df.columns:
         df = df.drop(columns=[LEGACY_MACROREGION_COL])
     df = df.drop(columns=[column for column in EXCLUDED_GROUPS if column in df.columns])
@@ -787,17 +805,19 @@ def add_geographic_hierarchy_aggregates(data):
 
     generated_rows = pd.DataFrame(aggregated_rows)
     if not generated_rows.empty:
-        existing_keys = set(zip(data[YEAR_COL], data[AREA_KEY_COL]))
+        existing_keys = set(
+            zip(
+                municipality_rows[YEAR_COL],
+                municipality_rows[AREA_KEY_COL],
+            )
+        )
         generated_keys = list(zip(generated_rows[YEAR_COL], generated_rows[AREA_KEY_COL]))
         generated_rows = generated_rows.loc[
             [key not in existing_keys for key in generated_keys]
         ]
 
-    source_aggregate_rows = data.loc[
-        ~data["Geographic level"].eq("Municipality")
-    ]
     return pd.concat(
-        [municipality_rows, source_aggregate_rows, generated_rows],
+        [municipality_rows, generated_rows],
         ignore_index=True,
         sort=False,
     )

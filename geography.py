@@ -25,7 +25,7 @@ def classify_region(name):
     }:
         return "Macroregion"
     if normalized == "град београд":
-        return "Region"
+        return "Oblast"
     if "округ" in normalized or "okrug" in normalized:
         return "District"
     if "србија -" in normalized or "serbia -" in normalized:
@@ -43,6 +43,8 @@ def build_geographic_hierarchy(region_names):
     aligned_rows = []
 
     for name in region_names:
+        if str(name).strip().casefold() == "град београд":
+            name = "Београдска област"
         level = classify_region(name)
         levels.append(level)
         if level == "Serbia":
@@ -61,7 +63,8 @@ def build_geographic_hierarchy(region_names):
             hierarchy["Municipality"] = pd.NA
         elif level == "Oblast":
             hierarchy["Oblast"] = name
-            hierarchy["Region"] = pd.NA
+            if str(name).strip().casefold() == "београдска област":
+                hierarchy["Region"] = "Београдски регион"
             hierarchy["Municipality"] = pd.NA
         elif level == "Region":
             if str(name).strip().casefold() == "град београд":
