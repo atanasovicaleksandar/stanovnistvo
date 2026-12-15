@@ -37,13 +37,16 @@ def classify_region(name):
     return "Municipality"
 
 
-def build_geographic_hierarchy(region_names):
+def build_geographic_hierarchy(region_names, census_year=None):
     hierarchy = {column: pd.NA for column in HIERARCHY_COLS}
     levels = []
     aligned_rows = []
 
     for name in region_names:
-        if str(name).strip().casefold() == "град београд":
+        if (
+            str(name).strip().casefold() == "град београд"
+            and census_year != 2002
+        ):
             name = "Београдска област"
         level = classify_region(name)
         levels.append(level)

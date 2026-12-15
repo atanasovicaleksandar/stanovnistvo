@@ -144,13 +144,17 @@ def _normalized_geography_name(value):
     return " ".join(normalized.split())
 
 
-def _canonical_geography_label(value):
+def _canonical_geography_label(value, census_year=None):
     if value is None or pd.isna(value):
         return value
     label = str(value).strip()
     normalized = _normalized_geography_name(label)
+    belgrade_oblast_name = (
+        "Град Београд" if census_year == 2002 else "Београдска област"
+    )
     canonical_names = {
-        "град београд": "Београдска област",
+        "град београд": belgrade_oblast_name,
+        "београдска област град београд": belgrade_oblast_name,
         "г милановац": "Горњи Милановац",
         "горњи милановац": "Горњи Милановац",
         "срем карловци": "Сремски Карловци",
@@ -179,13 +183,14 @@ def _canonical_geography_label(value):
 
 SPECIAL_OBLAST_TO_REGION = {
     "београдска област": "Београдски регион",
+    "град београд": "Београдски регион",
 }
 
 
-def _canonical_region_label(value):
+def _canonical_region_label(value, census_year=None):
     if value is None or pd.isna(value):
         return value
-    return _canonical_geography_label(value)
+    return _canonical_geography_label(value, census_year)
 
 
 def _geographic_level(value, census_year=None):
@@ -222,6 +227,12 @@ def _geographic_key(name, level):
     if level == "Serbia":
         return "serbia:република-србија"
     normalized = _normalized_geography_name(name)
+    if level.casefold() == "oblast" and normalized in {
+        "град београд",
+        "београдска област",
+        "београдска област град београд",
+    }:
+        return "oblast:београд"
     normalized = re.sub(r"^(општина|град|муниципалитет)\s+", "", normalized)
     return f"{level.casefold()}:{normalized.replace(' ', '-')}"
 
@@ -621,7 +632,9 @@ def clean_dataframe(df, footer_rows=0, extra_cols=0, census_year=None):
         "србија - север", "србија - југ", "srbija - sever", "srbija - jug"
     })
     df = df.loc[~excluded].copy()
-    df["Регион"] = df["Регион"].map(_canonical_region_label)
+    df["Регион"] = df["Регион"].map(
+        lambda name: _canonical_region_label(name, census_year)
+    )
 
     def classify_region(name):
         normalized = (

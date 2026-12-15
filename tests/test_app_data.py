@@ -377,25 +377,37 @@ class CensusDataTests(unittest.TestCase):
             cleaned["Geographic level"].tolist(),
             ["Municipality", "Municipality", "Oblast", "Municipality"],
         )
-        self.assertEqual(cleaned.loc[3, "Oblast"], "Београдска област")
+        self.assertEqual(cleaned.loc[2, "Регион"], "Град Београд")
+        self.assertEqual(cleaned.loc[2, "Oblast"], "Град Београд")
+        self.assertEqual(cleaned.loc[3, "Oblast"], "Град Београд")
         self.assertEqual(cleaned.loc[3, "Region"], "Београдски регион")
 
     def test_clean_dataframe_maps_beograd_oblast_for_2011_and_2022(self):
         source = pd.DataFrame(
             {
-                "Регион": ["Град Београд", "Барајево"],
-                "Срби": [100, 30],
+                "Регион": [
+                    "Град Београд",
+                    "Београдска област (Град Београд)",
+                    "Барајево",
+                ],
+                "Срби": [100, 100, 30],
             }
         )
 
         for census_year in (2011, 2022):
             cleaned, _ = clean_dataframe(source, census_year=census_year)
 
-            self.assertEqual(cleaned.loc[0, "Geographic level"], "Oblast")
-            self.assertEqual(cleaned.loc[0, "Регион"], "Београдска област")
-            self.assertEqual(cleaned.loc[0, "Oblast"], "Београдска област")
-            self.assertEqual(cleaned.loc[0, "Region"], "Београдски регион")
-            self.assertEqual(cleaned.loc[1, "Oblast"], "Београдска област")
+            beograd_rows = cleaned[cleaned["Geographic level"].eq("Oblast")]
+            self.assertTrue(
+                beograd_rows["Регион"].eq("Београдска област").all()
+            )
+            self.assertTrue(
+                beograd_rows["Oblast"].eq("Београдска област").all()
+            )
+            self.assertTrue(
+                beograd_rows["Region"].eq("Београдски регион").all()
+            )
+            self.assertEqual(cleaned.loc[2, "Oblast"], "Београдска област")
 
     def test_2022_regions_and_oblasts_are_aggregated_from_municipalities(self):
         source = pd.DataFrame(
