@@ -2,6 +2,18 @@ Srpski:
 
 # stanovnistvo – pregled problema i rešenja do sada
 
+## Podrazumevani podaci
+
+Pet popisnih izvora nalaze se u direktorijumu `data/` i podrazumevano su izabrani pri pokretanju aplikacije:
+
+- `1_stanovnistvo-prema-nacionalnoj-pripadnosti-i-polu-po-opstinamagradovima.xls` – popis 2022.
+- `stanovnistvo.xlsx` – popis 2011.
+- `stanovnistvo-prema-nacionalnoj-pripadnosti-popis-1981.xls` – popis 1981.
+- `stanovnistvo-prema-nacionalnoj-pripadnosti-popis-1991.xlsx` – popis 1991.
+- `popis2002.pdf` – popis 2002.
+
+U prozoru aplikacije izbor podrazumevanih izvora može se prilagoditi kroz višeizborni kontrolu. Može se izabrati jedan, više ili svih pet fajlova, uz opciju dodatnog učitavanja sopstvenih fajlova.
+
 Skripta za sredjivanje podataka o stanovništvu. Prima Excel tabele i PDF publikaciju Popisa 2002. i radi posao koji je bio potreban: uzima RZS podatke koji su predviđeni za gledanje, pa ih sredjuje kako bi mogli da se koriste za filtriranje i pravljenje grafikona.
 
 U osnovi, ovo je bila praksa da se podaci iz različitih popisnih tabela dovode u isti oblik, da se mogu porediti kroz godine i da se lakše radi analiza po opštinama, oblastima i etnicitetima. U tom procesu su se javile određene problematike, i neke od njih su već rešene, dok neke i dalje čekaju dodatno sređivanje.

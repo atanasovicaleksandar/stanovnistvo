@@ -9,10 +9,12 @@ from streamlit.testing.v1 import AppTest
 
 from app import (
     AREA_KEY_COL,
+    BUNDLED_DATASETS,
     OTHER_YEAR,
     YEAR_COL,
     add_geographic_hierarchy_aggregates,
     filter_geographies,
+    get_bundled_data_files,
     load_uploaded_file,
 )
 
@@ -149,8 +151,29 @@ class UploadLoadingTests(unittest.TestCase):
 
 
 class AppLayoutTests(unittest.TestCase):
+    def test_bundled_data_sources_exist_and_can_be_selected(self):
+        self.assertEqual(len(BUNDLED_DATASETS), 5)
+        selected_names = [file_name for file_name, _year in BUNDLED_DATASETS]
+        sources = get_bundled_data_files(selected_names)
+        self.assertEqual(len(sources), 5)
+        self.assertEqual(
+            [source.name for source, _year in sources],
+            selected_names,
+        )
+
+        one_source = get_bundled_data_files([selected_names[0]])
+        self.assertEqual(len(one_source), 1)
+        self.assertEqual(one_source[0][1], 2011)
+
+        second_source = get_bundled_data_files([selected_names[1]])
+        self.assertEqual(len(second_source), 1)
+        self.assertEqual(second_source[0][1], 2022)
+
     def test_uploaded_data_and_filters_render_in_main_page(self):
-        app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py")).run()
+        app = AppTest.from_file(
+            str(Path(__file__).resolve().parents[1] / "app.py")
+        ).run(timeout=30)
+        app.multiselect[0].set_value([]).run(timeout=30)
         csv_buffer = io.BytesIO()
         pd.DataFrame(
             {"Регион": ["Општина А", "Општина Б"], "Срби": [100, 200]}
@@ -158,21 +181,21 @@ class AppLayoutTests(unittest.TestCase):
 
         app.file_uploader[0].upload(
             "popis2022.csv", csv_buffer.getvalue(), "text/csv"
-        ).run()
+        ).run(timeout=30)
         for control, value in zip(app.number_input, [0, 0, 0, 14]):
             control.set_value(value)
-        app.run()
+        app.run(timeout=30)
 
         self.assertEqual([tab.label for tab in app.tabs], ["Table", "Chart"])
         self.assertFalse(app.sidebar.tabs)
         self.assertEqual(len(app.dataframe), 2)
         self.assertEqual(len(app.dataframe[1].value), 2)
 
-        app.multiselect[0].set_value(["Municipality"])
-        app.run()
-        selected_area = app.multiselect[1].options[0]
-        app.multiselect[1].set_value([selected_area])
-        app.run()
+        app.multiselect[1].set_value(["Municipality"])
+        app.run(timeout=30)
+        selected_area = app.multiselect[2].options[0]
+        app.multiselect[2].set_value([selected_area])
+        app.run(timeout=30)
 
         self.assertEqual(len(app.dataframe[1].value), 1)
         self.assertEqual(app.dataframe[1].value["Регион"].tolist(), [selected_area])

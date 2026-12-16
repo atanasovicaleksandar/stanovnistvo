@@ -1,6 +1,7 @@
 import io
 import re
 import unicodedata
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -36,6 +37,23 @@ CENSUS_YEARS = [2022, 2011, 2002, 1991, 1981]
 OTHER_YEAR = "Other year"
 LEVELS = ["Serbia", "Macroregion", "Oblast", "Region", "Municipality"]
 HIERARCHY_COLS = ["Serbia", "Macroregion", "Oblast", "Region", "Municipality"]
+BUNDLED_DATA_DIR = Path(__file__).resolve().parent / "data"
+BUNDLED_DATASETS = [
+    (
+        "1_stanovnistvo-prema-nacionalnoj-pripadnosti-i-polu-po-opstinamagradovima.xls",
+        2011,
+    ),
+    ("stanovnistvo.xlsx", 2022),
+    (
+        "stanovnistvo-prema-nacionalnoj-pripadnosti-popis-1981.xls",
+        1981,
+    ),
+    (
+        "stanovnistvo-prema-nacionalnoj-pripadnosti-popis-1991.xlsx",
+        1991,
+    ),
+    ("popis2002.pdf", 2002),
+]
 EXCLUDED_GROUPS = {
     "Остали",
     "Остала",
@@ -551,6 +569,27 @@ def load_pdf_and_clean(file_bytes, start_page, census_year=None):
     return data, value_cols, overview_unavailable
 
 
+class BundledDataFile:
+    def __init__(self, path):
+        self.name = path.name
+        self._path = path
+
+    def getvalue(self):
+        return self._path.read_bytes()
+
+
+def get_bundled_data_files(selected_names):
+    sources = []
+    selected = set(selected_names)
+    for file_name, census_year in BUNDLED_DATASETS:
+        if file_name in selected:
+            path = BUNDLED_DATA_DIR / file_name
+            if not path.is_file():
+                raise FileNotFoundError(f"Bundled census file is missing: {path}")
+            sources.append((BundledDataFile(path), census_year))
+    return sources
+
+
 def load_uploaded_file(
     uploaded_file, census_year, start_page, header_row, footer_rows, extra_cols
 ):
@@ -562,6 +601,10 @@ def load_uploaded_file(
             None if census_year == OTHER_YEAR else census_year,
         )
     else:
+        if uploaded_file.name == (
+            "1_stanovnistvo-prema-nacionalnoj-pripadnosti-i-polu-po-opstinamagradovima.xls"
+        ):
+            header_row = 2
         data, value_cols = load_and_clean(
             uploaded_file.getvalue(),
             uploaded_file.name,
@@ -954,14 +997,33 @@ def main():
     # ------------------------------------------------------------------ UI
     st.title("Sredi mi podatke!")
 
+    bundled_year_by_name = dict(BUNDLED_DATASETS)
+    bundled_names = [file_name for file_name, _year in BUNDLED_DATASETS]
+    selected_bundled_names = st.multiselect(
+        "Bundled census datasets",
+        bundled_names,
+        default=bundled_names,
+        format_func=lambda name: f"{bundled_year_by_name[name]} - {name}",
+    )
+
     uploaded_files = st.file_uploader(
-        "Upload one or more Excel, CSV, or PDF files",
+        "Upload additional Excel, CSV, or PDF files",
         type=["xls", "xlsx", "xlsm", "xlsb", "ods", "csv", "pdf"],
         accept_multiple_files=True,
     )
 
-    if not uploaded_files:
-        st.info("Upload an Excel or PDF file to get started.")
+    try:
+        selected_sources = get_bundled_data_files(selected_bundled_names)
+    except FileNotFoundError as error:
+        st.error(str(error))
+        st.stop()
+
+    selected_sources.extend(
+        (uploaded_file, None) for uploaded_file in (uploaded_files or [])
+    )
+
+    if not selected_sources:
+        st.info("Select at least one bundled dataset or upload a file to get started.")
         st.stop()
 
     with st.sidebar:
@@ -973,23 +1035,26 @@ def main():
         st.header("Census years")
         file_years = []
         year_options = [*CENSUS_YEARS, OTHER_YEAR]
-        for index, uploaded_file in enumerate(uploaded_files):
-            inferred_year = _infer_census_year(uploaded_file.name)
+        for index, (source_file, bundled_year) in enumerate(selected_sources):
+            inferred_year = bundled_year or _infer_census_year(source_file.name)
             default_year = inferred_year if inferred_year in CENSUS_YEARS else OTHER_YEAR
             selected_year = st.selectbox(
-                uploaded_file.name,
+                source_file.name,
                 year_options,
                 index=year_options.index(default_year),
-                key=f"census_year_{index}",
+                key=f"census_year_{index}_{bundled_year or 'upload'}_{source_file.name}",
             )
             file_years.append(selected_year)
 
     data_frames = []
     value_cols = []
-    for uploaded_file, census_year in zip(uploaded_files, file_years):
+    for source_file, census_year in zip(
+        (source for source, _bundled_year in selected_sources),
+        file_years,
+    ):
         try:
             data, current_value_cols, overview_unavailable = load_uploaded_file(
-                uploaded_file,
+                source_file,
                 census_year,
                 int(start_page),
                 int(header_row),
@@ -997,12 +1062,12 @@ def main():
                 int(extra_cols),
             )
         except Exception as error:
-            st.error(f"Could not read {uploaded_file.name}: {error}")
+            st.error(f"Could not read {source_file.name}: {error}")
             st.stop()
 
         if overview_unavailable:
             st.info(
-                f"{uploaded_file.name}: detailed census rows are loaded. "
+                f"{source_file.name}: detailed census rows are loaded. "
                 "The optional opening overview table was unavailable, so the "
                 "supplemental Beograd-naselje row is omitted."
             )
