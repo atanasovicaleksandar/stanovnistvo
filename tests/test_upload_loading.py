@@ -186,7 +186,10 @@ class AppLayoutTests(unittest.TestCase):
             control.set_value(value)
         app.run(timeout=30)
 
-        self.assertEqual([tab.label for tab in app.tabs], ["Table", "Chart"])
+        self.assertEqual(
+            [tab.label for tab in app.tabs],
+            ["Table", "Chart", "Ethnic Distribution Changes Analysis"],
+        )
         self.assertFalse(app.sidebar.tabs)
         self.assertEqual(len(app.dataframe), 2)
         self.assertEqual(len(app.dataframe[1].value), 2)

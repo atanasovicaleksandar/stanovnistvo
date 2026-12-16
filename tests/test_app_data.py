@@ -15,7 +15,9 @@ from app import (
     build_figure,
     clean_dataframe,
     custom_tab22,
+    ethnic_distribution_change,
     filter_geographies,
+    kl_divergence,
     municipality_match_report,
     parse_legacy_census_excel,
     region_pivot,
@@ -23,6 +25,53 @@ from app import (
 
 
 class CensusDataTests(unittest.TestCase):
+    def test_clean_dataframe_excludes_total_from_value_columns(self):
+        source = pd.DataFrame(
+            {
+                "Регион": ["Општина А"],
+                "Пол": ["с"],
+                "Укупно": [100],
+                "Срби": [80],
+            }
+        )
+
+        cleaned, value_columns = clean_dataframe(source)
+
+        self.assertNotIn("Укупно", cleaned.columns)
+        self.assertNotIn("Укупно", value_columns)
+        self.assertIn("Срби", value_columns)
+
+    def test_kl_divergence_is_zero_for_identical_distributions(self):
+        self.assertAlmostEqual(
+            kl_divergence({"Срби": 80, "Роми": 20}, {"Срби": 80, "Роми": 20}),
+            0,
+            places=8,
+        )
+
+    def test_ethnic_distribution_change_calculates_shares_and_change(self):
+        source = pd.DataFrame(
+            [
+                {YEAR_COL: 2011, "Регион": "Општина А", "Срби": 80, "Роми": 20},
+                {YEAR_COL: 2022, "Регион": "Општина А", "Срби": 70, "Роми": 30},
+            ]
+        )
+
+        change_table, divergence = ethnic_distribution_change(
+            source,
+            ["Срби", "Роми"],
+            2011,
+            2022,
+        )
+
+        shares = change_table.set_index("Ethnic group")
+        self.assertAlmostEqual(shares.loc["Срби", "2011 share (%)"], 80)
+        self.assertAlmostEqual(shares.loc["Срби", "2022 share (%)"], 70)
+        self.assertAlmostEqual(
+            shares.loc["Срби", "Change (percentage points)"],
+            -10,
+        )
+        self.assertGreater(divergence, 0)
+
     def test_clean_dataframe_keeps_only_combined_sex_rows(self):
         source = pd.DataFrame(
             {

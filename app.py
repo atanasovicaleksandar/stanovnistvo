@@ -1,4 +1,5 @@
 import io
+import math
 import re
 import unicodedata
 from pathlib import Path
@@ -55,6 +56,10 @@ BUNDLED_DATASETS = [
     ("popis2002.pdf", 2002),
 ]
 EXCLUDED_GROUPS = {
+    "Укупно",
+    "Укупно становништво",
+    "Ukupno",
+    "Ukupno stanovništvo",
     "Остали",
     "Остала",
     "Градска",
@@ -886,6 +891,105 @@ def to_excel_bytes(df):
     return buf.getvalue()
 
 
+def kl_divergence(reference_counts, comparison_counts, epsilon=1e-12):
+    labels = sorted(set(reference_counts) | set(comparison_counts))
+    reference = pd.Series(reference_counts).reindex(labels, fill_value=0).clip(lower=0)
+    comparison = pd.Series(comparison_counts).reindex(labels, fill_value=0).clip(lower=0)
+    reference_total = float(reference.sum())
+    comparison_total = float(comparison.sum())
+    if reference_total <= 0 or comparison_total <= 0:
+        raise ValueError("Both distributions must contain positive population counts.")
+
+    p = reference.to_numpy(dtype=float) / reference_total
+    q = comparison.to_numpy(dtype=float) / comparison_total
+    p = p + epsilon
+    q = q + epsilon
+    p = p / p.sum()
+    q = q / q.sum()
+    return float(sum(p_i * math.log(p_i / q_i) for p_i, q_i in zip(p, q)))
+
+
+def ethnic_distribution_change(view, groups, reference_year, comparison_year):
+    available_groups = [group for group in groups if not is_excluded_group(group)]
+    if not available_groups:
+        raise ValueError("Select at least one ethnic group.")
+
+    reference_rows = view[view[YEAR_COL].eq(reference_year)]
+    comparison_rows = view[view[YEAR_COL].eq(comparison_year)]
+    if reference_rows.empty or comparison_rows.empty:
+        raise ValueError("Both selected census years must contain data.")
+
+    reference_counts = {}
+    comparison_counts = {}
+    table_rows = []
+    for group in available_groups:
+        reference_count = pd.to_numeric(
+            reference_rows[group], errors="coerce"
+        ).fillna(0).clip(lower=0).sum()
+        comparison_count = pd.to_numeric(
+            comparison_rows[group], errors="coerce"
+        ).fillna(0).clip(lower=0).sum()
+        reference_counts[group] = float(reference_count)
+        comparison_counts[group] = float(comparison_count)
+
+    reference_total = sum(reference_counts.values())
+    comparison_total = sum(comparison_counts.values())
+    if reference_total <= 0 or comparison_total <= 0:
+        raise ValueError("The selected years must have positive ethnic population counts.")
+
+    for group in available_groups:
+        reference_share = 100 * reference_counts[group] / reference_total
+        comparison_share = 100 * comparison_counts[group] / comparison_total
+        table_rows.append(
+            {
+                "Ethnic group": group,
+                f"{reference_year} count": reference_counts[group],
+                f"{comparison_year} count": comparison_counts[group],
+                f"{reference_year} share (%)": reference_share,
+                f"{comparison_year} share (%)": comparison_share,
+                "Change (percentage points)": comparison_share - reference_share,
+            }
+        )
+
+    table = pd.DataFrame(table_rows)
+    table["Change (percentage points)"] = table[
+        "Change (percentage points)"
+    ].round(4)
+    divergence = kl_divergence(reference_counts, comparison_counts)
+    return table.sort_values(
+        "Change (percentage points)",
+        key=lambda values: values.abs(),
+        ascending=False,
+    ).reset_index(drop=True), divergence
+
+
+def build_distribution_change_figure(change_table, reference_year, comparison_year):
+    table = change_table.sort_values("Change (percentage points)")
+    fig, ax = plt.subplots(
+        figsize=(max(8, 0.45 * len(table)), 5)
+    )
+    labels = table["Ethnic group"].tolist()
+    y = range(len(labels))
+    height = 0.38
+    ax.barh(
+        [position - height / 2 for position in y],
+        table[f"{reference_year} share (%)"],
+        height=height,
+        label=str(reference_year),
+    )
+    ax.barh(
+        [position + height / 2 for position in y],
+        table[f"{comparison_year} share (%)"],
+        height=height,
+        label=str(comparison_year),
+    )
+    ax.set_yticks(list(y), labels)
+    ax.set_xlabel("Share of selected ethnic groups (%)")
+    ax.legend()
+    fig.tight_layout()
+    return fig
+
+
 def region_pivot(long, groups, top_n, as_share):
     has_year = YEAR_COL in long.columns
     year_count = long[YEAR_COL].nunique(dropna=True) if has_year else 0
@@ -1092,8 +1196,13 @@ def main():
             genders = st.multiselect("Gender (empty = all)", list(data["Пол"].dropna().unique()))
         else:
             genders = []
-        default_groups = [column for column in value_cols if column != "Укупно"][:6]
-        groups = st.multiselect("Columns / groups", value_cols, default=default_groups)
+        ethnic_groups = [
+            column
+            for column in value_cols
+            if not is_excluded_group(column)
+        ]
+        default_groups = ethnic_groups[:6]
+        groups = st.multiselect("Columns / groups", ethnic_groups, default=default_groups)
 
     view = filter_geographies(data, regions, levels)
     if genders:
@@ -1108,7 +1217,11 @@ def main():
     identity_cols = [YEAR_COL] + ID_COLS + [AREA_KEY_COL]
     wide = view[identity_cols + ["Geographic level"] + HIERARCHY_COLS + groups]
 
-    tab_table, tab_chart = st.tabs(["Table", "Chart"])
+    tab_table, tab_chart, tab_distribution = st.tabs([
+        "Table",
+        "Chart",
+        "Ethnic Distribution Changes Analysis",
+    ])
 
     with tab_table:
         with st.expander("Municipality matching across uploaded years"):
@@ -1166,6 +1279,83 @@ def main():
             fig.savefig(buf, format="png", dpi=200, bbox_inches="tight")
             plt.close(fig)
             st.download_button("Download chart (PNG)", buf.getvalue(), "chart.png", "image/png")
+
+    with tab_distribution:
+        st.caption(
+            "Compare normalized ethnic distributions between two census years. "
+            "KL divergence is calculated in nats: D_KL(reference || comparison). "
+            "Values near zero indicate similar distributions."
+        )
+
+        available_years = sorted(view[YEAR_COL].dropna().unique().tolist())
+        distribution_groups = [
+            group for group in groups if not is_excluded_group(group)
+        ]
+        if len(available_years) < 2:
+            st.warning("Select data from at least two census years.")
+        elif not distribution_groups:
+            st.warning("Pick at least one ethnic group in the sidebar.")
+        else:
+            c1, c2 = st.columns(2)
+            reference_year = c1.selectbox(
+                "Reference census year",
+                available_years,
+                index=0,
+                key="distribution_reference_year",
+            )
+            remaining_comparison_years = [
+                year for year in available_years if year != reference_year
+            ]
+            comparison_year = c2.selectbox(
+                "Comparison census year",
+                remaining_comparison_years,
+                index=len(remaining_comparison_years) - 1,
+                key="distribution_comparison_year",
+            )
+
+            try:
+                change_table, divergence = ethnic_distribution_change(
+                    view,
+                    distribution_groups,
+                    reference_year,
+                    comparison_year,
+                )
+            except ValueError as error:
+                st.warning(str(error))
+            else:
+                m1, m2 = st.columns(2)
+                m1.metric(
+                    "KL divergence",
+                    f"{divergence:.6f}",
+                    help=f"D_KL({reference_year} || {comparison_year})",
+                )
+                m2.metric(
+                    "Largest absolute share change",
+                    f"{change_table['Change (percentage points)'].abs().max():.2f} percentage points",
+                )
+
+                fig = build_distribution_change_figure(
+                    change_table,
+                    reference_year,
+                    comparison_year,
+                )
+                st.pyplot(fig)
+                plt.close(fig)
+
+                st.dataframe(change_table, hide_index=True)
+                c1, c2 = st.columns(2)
+                c1.download_button(
+                    "Download analysis CSV",
+                    change_table.to_csv(index=False).encode("utf-8-sig"),
+                    "ethnic_distribution_changes.csv",
+                    "text/csv",
+                )
+                c2.download_button(
+                    "Download analysis Excel",
+                    to_excel_bytes(change_table),
+                    "ethnic_distribution_changes.xlsx",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
 
 
 if __name__ == "__main__":
